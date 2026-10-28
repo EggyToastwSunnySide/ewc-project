@@ -16,7 +16,8 @@ def avg_acc(acc: AccMatrix) -> float:
     STUB: returns 0.0.
     """
     # TODO(Quân): real implementation
-    return 0.0
+    avg = sum(acc[-1]) / len(acc[-1])
+    return float(avg)
 
 
 def forgetting(acc: AccMatrix) -> list[float]:
@@ -30,4 +31,7 @@ def forgetting(acc: AccMatrix) -> list[float]:
     STUB: returns [0.0]*(T-1).
     """
     # TODO(Quân): real implementation
-    return [0.0] * (len(acc) - 1)
+    
+    best_acc = [max(acc[t][j] for t in range(j, len(acc))) for j in range(len(acc[0]))]
+    curr_acc = acc[-1]
+    return [best_acc[j] - curr_acc[j] for j in range(len(acc) - 1)]
