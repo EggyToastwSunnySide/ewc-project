@@ -55,21 +55,28 @@ def save_result(kind: str, method: str, lam: float, seed: int, acc: AccMatrix,
                 params: dict[str, Any], out_dir: str = RESULTS_DIR) -> str:
     """Write results/{kind}_{method}_lam{lam:g}_seed{seed}.json and return its path.
 
-    JSON: kind, method, lam, seed, lr, epochs, acc. Any further key in `params`
-    (e.g. "runtime_s") is stored too, so the report can show runtimes.
+    JSON: kind, method, lam, seed, lr, epochs, acc. `params` must contain "lr" and "epochs"
+    (ValueError otherwise). Any further key in `params` (e.g. "runtime_s") is stored too.
     """
     _check_acc(acc)
+    missing = [k for k in ("lr", "epochs") if k not in params]
+    if missing:
+        raise ValueError(f"params is missing {missing}")
     os.makedirs(out_dir, exist_ok=True)
     rec: dict[str, Any] = {"kind": kind, "method": method, "lam": float(lam), "seed": int(seed),
-                           "lr": params.get("lr"), "epochs": params.get("epochs"),
+                           "lr": params["lr"], "epochs": params["epochs"],
                            "acc": [[float(v) for v in r] for r in acc]}
     for k, v in params.items():
         rec.setdefault(k, v)
     path = os.path.join(out_dir, f"{kind}_{method}_lam{lam:g}_seed{seed}.json")
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(rec, f, indent=1)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f, indent=1)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
     return path
 
 
@@ -92,22 +99,20 @@ def _final(r: dict) -> np.ndarray:
     return np.asarray(r["acc"], dtype=float)[-1]
 
 
-def _avg(rs: list[dict]) -> float:
-    return float(np.mean([_final(r).mean() for r in rs]))
-
-
 def plot_final_accuracy(results: list[dict[str, Any]], kind: str, out_path: str,
                         lam: dict[str, float] | None = None) -> None:
     """acc[-1] per task, mean +- std over seeds, one colour per method; also writes <out_path stem>.csv.
 
-    A method run with several lambdas is drawn at one lambda: `lam={"ewc": 1000.0}` if given
-    (optional extra argument, callers need not pass it), otherwise the lambda with the best
-    mean final accuracy. The lambda used is shown in the legend. Choose it on VALIDATION data
-    for the final report, not by looking at test accuracy.
+    Does not touch matplotlib's global state (no pyplot, no backend change, rcParams only inside
+    rc_context), so it is safe to call from a notebook.
+
+    `lam` (optional extra argument; callers following the old signature need not pass it) maps a
+    method to the lambda to draw, e.g. {"l2": 100.0, "ewc": 1000.0}. If a method has results for
+    more than one lambda and `lam` does not say which, ValueError is raised: picking by test
+    accuracy would leak the test set. Choose lambda on validation data and pass it here.
     """
     import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
 
     lam = lam or {}
     series = []   # (key, label, T, mean[T+1], std[T+1], n_seeds)
@@ -116,7 +121,15 @@ def plot_final_accuracy(results: list[dict[str, Any]], kind: str, out_path: str,
         if not rs:
             continue
         lams = sorted({float(r["lam"]) for r in rs})
-        pick = float(lam[key]) if key in lam else max(lams, key=lambda l: _avg([r for r in rs if float(r["lam"]) == l]))
+        if key in lam:
+            pick = float(lam[key])
+            if pick not in lams:
+                raise ValueError(f"no {key!r} results with lam={pick:g}; available: {lams}")
+        elif len(lams) == 1:
+            pick = lams[0]
+        else:
+            raise ValueError(f"method {key!r} has several lambdas {lams}; pass lam={{{key!r}: <value>}} "
+                             "(chosen on validation data)")
         rs = [r for r in rs if float(r["lam"]) == pick]
         F = np.stack([_final(r) for r in rs]) * 100                    # seeds x T
         F = np.concatenate([F, F.mean(axis=1, keepdims=True)], axis=1)   # + "Average"
@@ -129,33 +142,35 @@ def plot_final_accuracy(results: list[dict[str, Any]], kind: str, out_path: str,
     if any(s[2] != T for s in series):
         raise ValueError("methods have different numbers of tasks")
 
-    plt.rcParams.update({"font.size": 9, "axes.edgecolor": _AXIS, "axes.labelcolor": _INK2,
-                         "xtick.color": _INK3, "ytick.color": _INK3})
-    fig, ax = plt.subplots(figsize=(7.0, 3.4), constrained_layout=True)
-    xs = np.arange(T + 1, dtype=float)
-    xs[T] += 0.5                                                       # gap before "Average"
-    off = (np.arange(len(series)) - (len(series) - 1) / 2) * 0.22
-    for (key, label, _, m, s, n), o in zip(series, off):
-        ax.errorbar(xs + o, m, yerr=s, fmt="o", color=_COLORS[key], markersize=7, elinewidth=1.2,
-                    capsize=2.5, markeredgecolor="white", markeredgewidth=1.2,
-                    label=f"{label}, {n} seed{'s' if n > 1 else ''}")
-    ax.axvline(T - 0.25, color=_AXIS, linewidth=0.8)
-    ax.set_xticks(xs)
-    ax.set_xticklabels([f"Task {j + 1}" for j in range(T)] + ["Average"])
-    ax.set_ylabel("Final test accuracy (%)")
-    ax.set_title(f"Accuracy after the last task ({kind})", color=_INK)
-    ax.grid(axis="y", color=_GRID, linewidth=0.8)
-    ax.set_axisbelow(True)
-    for sp in ("top", "right"):
-        ax.spines[sp].set_visible(False)
-    fig.legend(*ax.get_legend_handles_labels(), loc="outside lower center", ncol=len(series), frameon=False)
-    d = os.path.dirname(out_path)
-    if d:
-        os.makedirs(d, exist_ok=True)
-    fig.savefig(out_path, dpi=200)
-    plt.close(fig)
+    rc = {"font.size": 9, "axes.edgecolor": _AXIS, "axes.labelcolor": _INK2,
+          "xtick.color": _INK3, "ytick.color": _INK3}
+    with matplotlib.rc_context(rc):
+        fig = Figure(figsize=(7.0, 3.6))
+        ax = fig.subplots()
+        xs = np.arange(T + 1, dtype=float)
+        xs[T] += 0.5                                                   # gap before "Average"
+        off = (np.arange(len(series)) - (len(series) - 1) / 2) * 0.22
+        for (key, label, _, m, s, n), o in zip(series, off):
+            ax.errorbar(xs + o, m, yerr=s, fmt="o", color=_COLORS[key], markersize=7, elinewidth=1.2,
+                        capsize=2.5, markeredgecolor="white", markeredgewidth=1.2,
+                        label=f"{label}, {n} seed{'s' if n > 1 else ''}")
+        ax.axvline(T - 0.25, color=_AXIS, linewidth=0.8)
+        ax.set_xticks(xs)
+        ax.set_xticklabels([f"Task {j + 1}" for j in range(T)] + ["Average"])
+        ax.set_ylabel("Final test accuracy (%)")
+        ax.set_title(f"Accuracy after the last task ({kind})", color=_INK)
+        ax.grid(axis="y", color=_GRID, linewidth=0.8)
+        ax.set_axisbelow(True)
+        for sp in ("top", "right"):
+            ax.spines[sp].set_visible(False)
+        ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=len(series), frameon=False)
+        d = os.path.dirname(out_path)
+        if d:
+            os.makedirs(d, exist_ok=True)
+        fig.savefig(out_path, dpi=200, bbox_inches="tight")
 
-    with open(os.path.splitext(out_path)[0] + ".csv", "w", newline="", encoding="utf-8") as f:   # table twin
+    # table twin; utf-8-sig so Excel on Windows shows the plus-minus sign correctly
+    with open(os.path.splitext(out_path)[0] + ".csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["method"] + [f"task{j + 1}" for j in range(T)] + ["average"])
         for key, label, _, m, s, n in series:
