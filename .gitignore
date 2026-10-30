@@ -1,4 +1,8 @@
+#Data & cache
 data/
 results/
 __pycache__/
 .pytest_cache/
+
+#Environment
+.venv/*
