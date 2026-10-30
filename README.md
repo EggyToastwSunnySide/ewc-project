@@ -18,6 +18,15 @@ pip install torch torchvision numpy matplotlib pytest
 
 `get_tasks` dùng `torchvision` để tải MNIST. Không file nào khác được import `torchvision`.
 
+Chạy trên GPU NVIDIA: lệnh trên có thể cài bản torch chỉ có CPU. Card dòng RTX 50 (Blackwell) cần bản build với CUDA 12.8 trở lên; với torch 2.14 dùng bản `cu130` (driver phải hỗ trợ CUDA 13, xem `nvidia-smi`):
+
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Dòng thứ hai phải in `True`. Khi đó `DEVICE` trong `common.py` tự thành `cuda`.
+
 ## Cấu trúc
 
 Layout phẳng, không package. Các file import nhau kiểu `from common import ...`.
@@ -130,10 +139,19 @@ Mọi module đã cài xong, nên `pytest -q` phải xanh hoàn toàn (`0 failed
 | `evaluate` lỗi khi unpack | Truyền list cặp (train, test) | Truyền `[te for _, te in tasks]` |
 | `FloatingPointError: non-finite loss ... training diverged` từ `train_sequential` | SGD phân kỳ vì `lr·λ` quá lớn (xem "Chọn λ" bên dưới) | Giảm `lam` hoặc `lr`. Script sweep nên bắt lỗi này và ghi run đó là "diverged" |
 | `ValueError: method 'l2' has several lambdas ...` từ `plot_final_accuracy` | Kết quả có nhiều λ cho cùng một method mà chưa chọn | Truyền `lam={"l2": ..., "ewc": ...}`, với λ chọn trên validation |
+| `ValueError: tasks and task_classes length mismatch` từ `train_sequential` | Số phần tử của `tasks` và `task_classes` khác nhau | Dùng đúng cặp `tasks, task_classes` trả về từ cùng một lần gọi `get_tasks` |
+| `ValueError: zip() argument 2 is shorter/longer ...` từ `ewc_loss` | `fishers` và `anchors` lệch độ dài | Mỗi task cũ phải có đúng một Fisher và một anchor, thêm vào cùng lúc |
 
 ## Quy trình làm việc
 
-Mỗi người làm trên branch riêng rồi tạo PR vào `main`, ví dụ `quan/data`, `hung/fisher`. Trước khi merge:
+Mỗi người làm trên branch riêng rồi tạo PR vào `main`, ví dụ `quan/data`, `hung/fisher`. Trước khi tạo branch mới hoặc sửa tiếp, lấy `main` mới nhất để tránh conflict (trên Windows PowerShell 5.1 chạy từng lệnh một, không nối bằng `&&`):
+
+```bash
+git switch main
+git pull
+```
+
+Trước khi merge:
 
 - [ ] `pytest -q` xanh hoàn toàn (`0 failed`).
 - [ ] Không đổi tên, chữ ký hay shape của hàm công khai mà chưa báo nhóm.
@@ -150,3 +168,9 @@ Mỗi người làm trên branch riêng rồi tạo PR vào `main`, ví dụ `qu
 - Chọn λ trên dữ liệu validation tách ra từ tập train, không chọn theo test accuracy (sẽ làm rò rỉ tập test). `get_tasks` hiện chỉ trả `(train, test)`, nên phần tách validation phải làm ở giai đoạn thí nghiệm.
 - Khi kết quả có nhiều λ cho cùng một method, `plot_final_accuracy(results, kind, out_path, lam={"l2": ..., "ewc": ...})` bắt buộc phải có `lam`.
 - Phần phạt cộng dồn qua mọi task trước, nên SGD ổn định khi xấp xỉ `lr·λ·k < 2` với `l2` (k = số task đã học trước task hiện tại) và `lr·λ·max(ΣF) < 2` với `ewc`. Ví dụ Permuted-MNIST 10 task, `lr=1e-3`: λ của `l2` cần nhỏ hơn khoảng 220. Vượt ngưỡng thì `train_sequential` báo `FloatingPointError`.
+
+## Thí nghiệm chính
+
+- Làm trên Permuted-MNIST 10 task, nhiều epoch mỗi task, nhiều seed.
+- Lý do: lần chạy thử pipeline (30/10, 1 seed) với 3 task và 1 epoch cho thấy SGD gần như không quên, nên chưa thấy khác biệt giữa các phương pháp. Split-MNIST có mask theo task cũng gần như không quên với mọi phương pháp.
+- Kết quả của lần chạy thử đó chỉ để kiểm tra pipeline, không đưa vào báo cáo.
