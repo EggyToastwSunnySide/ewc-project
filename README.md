@@ -10,9 +10,11 @@ So sánh 3 phương pháp khi học tuần tự nhiều task:
 
 ## Cài đặt
 
-Python 3.10+.
+Python 3.10+. Nên dùng một venv riêng cài bằng pip cho repo này (`.venv/` đã có trong `.gitignore`). Trên Windows, không dùng chung env conda có MKL, vì dễ bị trùng OpenMP (xem "Lỗi thường gặp"):
 
 ```bash
+python -m venv .venv
+.venv\Scripts\activate        # Linux/macOS: source .venv/bin/activate
 pip install torch torchvision numpy matplotlib pytest
 ```
 
@@ -66,7 +68,7 @@ Mở terminal **tại thư mục gốc của repo** (nơi có `common.py`), rồ
 pytest -q
 ```
 
-Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn repo>`. Notebook hoặc script ở thư mục khác phải `%cd` vào repo (hoặc thêm repo vào `sys.path`) trước khi `import common`. Trên Kaggle, copy code sang `/kaggle/working` (thư mục ghi được) rồi chạy `python -m pytest -q` ở đó.
+Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn repo>`. Notebook hoặc script ở thư mục khác phải `%cd` vào repo, hoặc chèn repo vào **đầu** `sys.path` trước khi `import common`: `import sys; sys.path.insert(0, r"<đường dẫn repo>")`. Không dùng `sys.path.append`: nếu môi trường có cài package trùng tên (ví dụ `common`, `data`, `metrics`, `fisher` trên PyPI) thì Python sẽ import nhầm package đó. Trên Kaggle, copy code sang `/kaggle/working` (thư mục ghi được) rồi chạy `python -m pytest -q` ở đó.
 
 ### Các loại test
 
@@ -130,7 +132,9 @@ Mọi module đã cài xong, nên `pytest -q` phải xanh hoàn toàn (`0 failed
 
 | Triệu chứng | Nguyên nhân | Cách xử lý |
 | --- | --- | --- |
-| `ModuleNotFoundError: No module named 'common'` | Notebook/script `import common` từ thư mục khác | `%cd` vào thư mục gốc repo, hoặc thêm repo vào `sys.path` |
+| `ModuleNotFoundError: No module named 'common'` | Notebook/script `import common` từ thư mục khác | `%cd` vào thư mục gốc repo, hoặc `sys.path.insert(0, r"<đường dẫn repo>")` |
+| `AttributeError: module 'common' has no attribute 'make_model'` (hoặc tương tự với `data`, `metrics`, `fisher`) | Import nhầm package trùng tên đã cài trong môi trường, thường do dùng `sys.path.append` | Dùng `sys.path.insert(0, ...)`; kiểm tra bằng `import common; print(common.__file__)` |
+| `Fatal Python error: Aborted` khi chạy `test_eval.py` (matplotlib) trên Windows + conda | Trùng thư viện OpenMP giữa torch và MKL của conda | Dùng venv riêng cài bằng pip (xem "Cài đặt") |
 | `No module named 'torch'` / `'torchvision'` / `'pytest'` | Chưa cài | `pip install torch torchvision numpy matplotlib pytest` |
 | `Expected all tensors to be on the same device` | Model trên GPU, batch ở CPU (hoặc ngược lại) | `.to(DEVICE)` cho batch bên trong hàm |
 | `mat1 and mat2 shapes cannot be multiplied` | `x` mất chiều batch (ví dụ `(28,28)` sau `squeeze()` khi lặp từng ảnh) hoặc số pixel khác 784 | Giữ `x` dạng `(B,1,28,28)`; ảnh đơn dùng `x[i:i+1]`, không `squeeze()` |
