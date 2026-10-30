@@ -49,6 +49,8 @@ def train_sequential(model: nn.Module, tasks: list[TaskLoaders], task_classes: l
             method "sgd" | "l2" | "ewc"; lam (ignored for "sgd"); epochs per task; lr.
     Output: AccMatrix T x T, floats in [0,1], acc[t][j] = accuracy on task j after training task t (no None).
     Raises: ValueError if method is not one of "sgd", "l2", "ewc", or if len(tasks) != len(task_classes).
+            FloatingPointError if a training loss is NaN or inf (training diverged, e.g. lr * lam too large);
+            raised before the optimizer step, so a diverged run never returns an accuracy matrix silently.
 
     Real spec: per task k a fresh torch.optim.SGD(lr);
     loss = CrossEntropy(mask_logits(model(x), task_classes[k]), y) + ewc_loss(model, fishers, anchors, lam)
@@ -71,6 +73,10 @@ def train_sequential(model: nn.Module, tasks: list[TaskLoaders], task_classes: l
                 loss = nn.functional.cross_entropy(mask_logits(model(x), classes), y)
                 if method != "sgd":
                     loss = loss + ewc_loss(model, fishers, anchors, lam)
+                if not torch.isfinite(loss):
+                    raise FloatingPointError(
+                        f"non-finite loss ({loss.item()}) on task {len(acc)}: method={method!r}, lam={lam:g}, "
+                        f"lr={lr:g}; training diverged, try a smaller lam or lr")
                 opt.zero_grad()
                 loss.backward()
                 opt.step()

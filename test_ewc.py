@@ -1,8 +1,9 @@
 """Tests for ewc.py (snapshot, ewc_loss, train_sequential), written from the spec.
 
-Data: fakes.fake_tasks only (no MNIST, no network). fisher.py / eval.py are still stubs, so the train_sequential
-tests replace ewc.ones_fisher / ewc.compute_fisher (all-ones Fisher) and ewc.evaluate (real accuracy) with
-recording fakes.
+Data: fakes.fake_tasks only (no MNIST, no network). To test ewc.py on its own, independent of fisher.py and
+eval.py, the train_sequential tests replace ewc.ones_fisher / ewc.compute_fisher (all-ones Fisher) and
+ewc.evaluate (real accuracy) with recording fakes. The end-to-end run with the real functions is covered by
+test_c8 in test_interface.py.
 """
 from types import SimpleNamespace
 
@@ -36,15 +37,17 @@ def accuracy(model, loaders, task_classes):
     was_training = model.training
     model.eval()
     accs = []
-    with torch.no_grad():
-        for loader, cls in zip(loaders, task_classes):
-            correct = total = 0
-            for x, y in loader:
-                pred = mask_logits(model(x.to(DEVICE)), cls).argmax(1).cpu()
-                correct += (pred == y).sum().item()
-                total += y.numel()
-            accs.append(correct / total)
-    model.train(was_training)
+    try:
+        with torch.no_grad():
+            for loader, cls in zip(loaders, task_classes):
+                correct = total = 0
+                for x, y in loader:
+                    pred = mask_logits(model(x.to(DEVICE)), cls).argmax(1).cpu()
+                    correct += (pred == y).sum().item()
+                    total += y.numel()
+                accs.append(correct / total)
+    finally:
+        model.train(was_training)
     return accs
 
 
@@ -244,6 +247,29 @@ def test_train_sequential_tasks_classes_length_mismatch_raises_before_training(s
         ewc.train_sequential(model, tasks[:2], classes[:n_classes], "ewc", lam=1.0, epochs=1)
     assert sgd_spy == [] and spies.evals == [] and spies.ones == [] and spies.fisher == []
     assert all(torch.equal(p.detach(), before[n]) for n, p in model.named_parameters())
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf")])
+@pytest.mark.parametrize("method", METHODS)
+def test_non_finite_loss_raises_before_any_step(spies, sgd_spy, monkeypatch, method, bad):
+    tasks, classes = fake_tasks("permuted", 2)
+    model = make_model()
+    before = params_of(model)
+    monkeypatch.setattr(torch.nn.functional, "cross_entropy",
+                        lambda *args, **kwargs: torch.tensor(bad, device=DEVICE))
+    with pytest.raises(FloatingPointError, match="task 0"):
+        ewc.train_sequential(model, tasks, classes, method, lam=1.0, epochs=1)
+    assert all(opt.step_tasks == [] for opt in sgd_spy) and spies.evals == []
+    assert all(torch.equal(p.detach(), before[n]) for n, p in model.named_parameters())
+
+
+@pytest.mark.parametrize("method", ["l2", "ewc"])
+def test_diverging_penalty_raises_instead_of_returning_garbage(spies, method):
+    # all-ones Fisher (faked for "ewc" too); lr * lam = 1e4 >> 2, so the penalty blows up during task 1
+    tasks, classes = fake_tasks("permuted", 2)
+    with pytest.raises(FloatingPointError, match="task 1"):
+        ewc.train_sequential(make_model(0), tasks, classes, method, lam=1e6, epochs=3, lr=1e-2)
+    assert len(spies.evals) == 1  # task 0 finished and was evaluated; task 1 diverged
 
 
 @pytest.mark.parametrize("method", ["l2", "ewc"])
