@@ -1,4 +1,4 @@
-"""Fake task loaders for tests (owner: Kiệt). Real code: test scaffolding, not a deliverable.
+"""Fake task loaders for tests (owner: Kiệt). Test scaffolding, not a deliverable.
 
 Same format as data.get_tasks: x float32 (B,1,28,28) in [0,1] on CPU, y int64 (B,) digit labels 0-9.
 """

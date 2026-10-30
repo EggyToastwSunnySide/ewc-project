@@ -16,7 +16,7 @@ def get_tasks(kind: Literal["split", "permuted"], n_tasks: int, batch_size: int 
              x float32 (B,1,28,28) in [0,1], y int64 (B,) original digit labels 0-9.
       task_classes: list of length n_tasks; split -> [[0,1],[2,3],...]; permuted -> [list(range(10))]*n_tasks.
 
-    Real spec: MNIST via torchvision (ToTensor only, no normalization), stored in DATA_DIR.
+    Spec: MNIST via torchvision (ToTensor only, no normalization), stored in DATA_DIR.
     split: task k = digits 2k, 2k+1.
     permuted: task k permutes the 784 pixels with torch.Generator().manual_seed(seed+k); same permutation for
     train and test; task 0 is ALSO permuted.

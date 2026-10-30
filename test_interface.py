@@ -1,7 +1,8 @@
-"""Interface tests. Uses fake_tasks only: no real data, no network.
+"""Interface tests. Uses fake_tasks, except test_c3, which loads real MNIST via data.get_tasks
+(needs torchvision; downloads MNIST into DATA_DIR on the first run).
 
-CONTRACT tests (test_cN_*) must pass on the stubs.
-BEHAVIOR tests (test_bN_*) are EXPECTED TO FAIL until each owner implements the real function.
+CONTRACT tests (test_cN_*) check types, shapes and dtypes of every public function.
+BEHAVIOR tests (test_bN_*) check actual values. All of them must pass.
 """
 import json
 import os
@@ -147,7 +148,7 @@ def test_c11_end_to_end_smoke(tmp_path):
     assert os.path.exists(out_path)
 
 
-# ---------------------------------------------------------------- BEHAVIOR tests (fail on stubs)
+# ---------------------------------------------------------------- BEHAVIOR tests
 
 def test_b1_mask_logits_masks():
     x = torch.zeros(1, 10)

@@ -2,7 +2,7 @@
 
 Conventions: batches on CPU (x float32 (B,1,28,28) in [0,1], y int64 (B,)); model on DEVICE.
 AccMatrix: T x T floats in [0,1]; acc[t][j] = accuracy on task j after training task t (j>t also measured).
-Signatures follow the 07/10 function spec and the stubs they replace; do not change them.
+Signatures follow the 07/10 function spec; do not change them.
 """
 import csv
 import glob

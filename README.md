@@ -10,13 +10,24 @@ So sánh 3 phương pháp khi học tuần tự nhiều task:
 
 ## Cài đặt
 
-Python 3.10+.
+Python 3.10+. Nên dùng một venv riêng cài bằng pip cho repo này (`.venv/` đã có trong `.gitignore`). Trên Windows, không dùng chung env conda có MKL, vì dễ bị trùng OpenMP (xem "Lỗi thường gặp"):
 
 ```bash
-pip install torch numpy matplotlib pytest
+python -m venv .venv
+.venv\Scripts\activate        # Linux/macOS: source .venv/bin/activate
+pip install torch torchvision numpy matplotlib pytest
 ```
 
-Bản thật của `get_tasks` cần thêm `torchvision`. Không file nào khác được import `torchvision`.
+`get_tasks` dùng `torchvision` để tải MNIST. Không file nào khác được import `torchvision`.
+
+Chạy trên GPU NVIDIA: lệnh trên có thể cài bản torch chỉ có CPU. Card dòng RTX 50 (Blackwell) cần bản build với CUDA 12.8 trở lên; với torch 2.14 dùng bản `cu130` (driver phải hỗ trợ CUDA 13, xem `nvidia-smi`):
+
+```bash
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+```
+
+Dòng thứ hai phải in `True`. Khi đó `DEVICE` trong `common.py` tự thành `cuda`.
 
 ## Cấu trúc
 
@@ -25,16 +36,19 @@ Layout phẳng, không package. Các file import nhau kiểu `from common import
 | File | Người phụ trách | Nội dung | Trạng thái |
 | --- | --- | --- | --- |
 | `common.py` | Kiệt | `DEVICE`, đường dẫn, kiểu dữ liệu, `make_model`, `mask_logits` | Xong |
-| `data.py` | Quân | `get_tasks` (MNIST, split / permuted) | Stub |
-| `metrics.py` | Quân | `avg_acc`, `forgetting` | Stub |
-| `fisher.py` | Hưng | `compute_fisher`, `ones_fisher` | Stub |
-| `ewc.py` | Kiệt | `snapshot`, `ewc_loss`, `train_sequential` | Stub |
-| `eval.py` | Bình | `evaluate`, `save_result`, `load_results`, `plot_final_accuracy` | Stub |
+| `data.py` | Quân | `get_tasks` (MNIST, split / permuted) | Xong |
+| `metrics.py` | Quân | `avg_acc`, `forgetting` | Xong |
+| `fisher.py` | Hưng | `compute_fisher`, `ones_fisher` | Xong |
+| `ewc.py` | Kiệt | `snapshot`, `ewc_loss`, `train_sequential` | Xong |
+| `eval.py` | Bình | `evaluate`, `save_result`, `load_results`, `plot_final_accuracy` | Xong |
 | `fakes.py` | Kiệt | `fake_tasks`: dữ liệu giả cho test | Xong |
 | `test_common.py` | Kiệt | Test riêng cho `common.py` | Xong |
+| `test_fisher.py` | Hưng | Test riêng cho `fisher.py` | Xong |
+| `test_ewc.py` | Kiệt | Test riêng cho `ewc.py` | Xong |
+| `test_eval.py` | Bình | Test riêng cho `eval.py` | Xong |
 | `test_interface.py` | | Test cho toàn bộ interface | Xong |
 
-Stub không `raise NotImplementedError`. Mỗi stub trả giá trị giả đúng kiểu, shape, dtype và device, nên cả pipeline chạy hết trên dữ liệu giả. Docstring của từng hàm ghi spec thật cần làm theo. Chỗ cần viết được đánh dấu `# TODO(<tên>): real implementation`.
+Từ 30/10, mọi hàm đã được cài đặt theo spec ghi trong docstring của nó (phần "Spec").
 
 ## Quy ước chung
 
@@ -46,7 +60,7 @@ Stub không `raise NotImplementedError`. Mỗi stub trả giá trị giả đún
 
 ## Chạy kiểm thử
 
-Test dùng dữ liệu giả từ `fake_tasks`: không tải MNIST, không cần mạng, không cần GPU.
+Gần như mọi test dùng dữ liệu giả từ `fake_tasks`, không cần mạng hay GPU. Riêng `test_c3` gọi `get_tasks` thật: cần `torchvision`, và lần chạy đầu tải MNIST vào `data/` nên cần mạng (trên Kaggle phải bật Internet cho notebook).
 
 Mở terminal **tại thư mục gốc của repo** (nơi có `common.py`), rồi:
 
@@ -54,13 +68,16 @@ Mở terminal **tại thư mục gốc của repo** (nơi có `common.py`), rồ
 pytest -q
 ```
 
-Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn repo>`. Notebook hoặc script ở thư mục khác phải `%cd` vào repo (hoặc thêm repo vào `sys.path`) trước khi `import common`. Trên Kaggle, copy code sang `/kaggle/working` (thư mục ghi được) rồi chạy `python -m pytest -q` ở đó.
+Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn repo>`. Notebook hoặc script ở thư mục khác phải `%cd` vào repo, hoặc chèn repo vào **đầu** `sys.path` trước khi `import common`: `import sys; sys.path.insert(0, r"<đường dẫn repo>")`. Không dùng `sys.path.append`: nếu môi trường có cài package trùng tên (ví dụ `common`, `data`, `metrics`, `fisher` trên PyPI) thì Python sẽ import nhầm package đó. Trên Kaggle, copy code sang `/kaggle/working` (thư mục ghi được) rồi chạy `python -m pytest -q` ở đó.
 
 ### Các loại test
 
-- `test_common.py`: test riêng cho `make_model` và `mask_logits`. Luôn phải pass.
-- Test CONTRACT (`test_c1`–`test_c11` trong `test_interface.py`): chỉ kiểm "hình dạng" của mọi hàm, không kiểm giá trị đúng sai, nên pass được cả trên stub (ví dụ `ones_fisher` stub trả toàn 0 vẫn qua `test_c5`). Luôn phải pass. Ai đổi chữ ký hay shape thì test C của hàm đó đỏ.
-- Test BEHAVIOR (`test_b1`–`test_b8`): kiểm giá trị thật. Của ai làm phần người đấy, fail cho tới khi viết xong hàm.
+- `test_common.py`: test riêng cho `make_model` và `mask_logits`.
+- `test_fisher.py`, `test_ewc.py`, `test_eval.py`: test riêng cho từng module, do người phụ trách module đó viết.
+- Test CONTRACT (`test_c1`–`test_c11` trong `test_interface.py`): chỉ kiểm "hình dạng" của mọi hàm (kiểu, shape, dtype), không kiểm giá trị đúng sai. Ai đổi chữ ký hay shape thì test C của hàm đó đỏ.
+- Test BEHAVIOR (`test_b1`–`test_b8`): kiểm giá trị thật.
+
+Tất cả các loại trên đều phải pass.
 
 | Test CONTRACT | Hàm được kiểm | Kiểm tra gì |
 | --- | --- | --- |
@@ -90,9 +107,7 @@ Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn
 
 ### Kết quả đúng hiện tại
 
-Tính đến 07/10, `pytest -q` cho `27 passed, 6 failed`. 6 test fail là `test_b3`–`test_b8`, vì `fisher.py`, `ewc.py`, `metrics.py`, `eval.py` vẫn là stub. Đây là bình thường, không phải lỗi. Mỗi khi ai đó viết xong một hàm, số fail giảm. Số liệu có thể đã đổi: chạy `pytest -q` để biết trạng thái thật.
-
-Mục tiêu: toàn bộ test pass trước Checkpoint 2 (29/10).
+Mọi module đã cài xong, nên `pytest -q` phải xanh hoàn toàn (`0 failed`). Test đỏ là lỗi thật: báo người phụ trách file đó.
 
 ### Lệnh hay dùng
 
@@ -109,7 +124,7 @@ Mục tiêu: toàn bộ test pass trước Checkpoint 2 (29/10).
 
 ### Đọc kết quả khi fail
 
-- `AssertionError` ở `test_b*`: hàm chạy nhưng kết quả chưa đúng spec. Đọc docstring của hàm (phần "Real spec") và so với dòng `assert` bị đỏ.
+- `AssertionError` ở `test_b*`: hàm chạy nhưng kết quả chưa đúng spec. Đọc docstring của hàm (phần "Spec") và so với dòng `assert` bị đỏ.
 - `test_c*` đỏ: bạn đã đổi chữ ký, kiểu trả về, shape hoặc dtype. Đây là lỗi nghiêm trọng vì các file khác phụ thuộc vào đúng các chữ ký đó. Sửa lại hàm, không sửa test.
 - Không sửa `test_interface.py` để cho test xanh. Nếu thấy test sai, báo cả nhóm trước.
 
@@ -117,25 +132,49 @@ Mục tiêu: toàn bộ test pass trước Checkpoint 2 (29/10).
 
 | Triệu chứng | Nguyên nhân | Cách xử lý |
 | --- | --- | --- |
-| `ModuleNotFoundError: No module named 'common'` | Notebook/script `import common` từ thư mục khác | `%cd` vào thư mục gốc repo, hoặc thêm repo vào `sys.path` |
-| `No module named 'torch'` / `No module named 'pytest'` | Chưa cài | `pip install torch numpy matplotlib pytest` |
+| `ModuleNotFoundError: No module named 'common'` | Notebook/script `import common` từ thư mục khác | `%cd` vào thư mục gốc repo, hoặc `sys.path.insert(0, r"<đường dẫn repo>")` |
+| `AttributeError: module 'common' has no attribute 'make_model'` (hoặc tương tự với `data`, `metrics`, `fisher`) | Import nhầm package trùng tên đã cài trong môi trường, thường do dùng `sys.path.append` | Dùng `sys.path.insert(0, ...)`; kiểm tra bằng `import common; print(common.__file__)` |
+| `Fatal Python error: Aborted` khi chạy `test_eval.py` (matplotlib) trên Windows + conda | Trùng thư viện OpenMP giữa torch và MKL của conda | Dùng venv riêng cài bằng pip (xem "Cài đặt") |
+| `No module named 'torch'` / `'torchvision'` / `'pytest'` | Chưa cài | `pip install torch torchvision numpy matplotlib pytest` |
 | `Expected all tensors to be on the same device` | Model trên GPU, batch ở CPU (hoặc ngược lại) | `.to(DEVICE)` cho batch bên trong hàm |
 | `mat1 and mat2 shapes cannot be multiplied` | `x` mất chiều batch (ví dụ `(28,28)` sau `squeeze()` khi lặp từng ảnh) hoặc số pixel khác 784 | Giữ `x` dạng `(B,1,28,28)`; ảnh đơn dùng `x[i:i+1]`, không `squeeze()` |
 | `KeyError` trong `ewc_loss` | Key tham số không khớp giữa model, Fisher, anchor | Dùng key của `model.named_parameters()` |
 | `ValueError` từ `mask_logits` | `classes` rỗng hoặc có số ngoài 0–9 | Kiểm tra `task_classes` |
 | `evaluate` lỗi khi unpack | Truyền list cặp (train, test) | Truyền `[te for _, te in tasks]` |
+| `FloatingPointError: non-finite loss ... training diverged` từ `train_sequential` | SGD phân kỳ vì `lr·λ` quá lớn (xem "Chọn λ" bên dưới) | Giảm `lam` hoặc `lr`. Script sweep nên bắt lỗi này và ghi run đó là "diverged" |
+| `ValueError: method 'l2' has several lambdas ...` từ `plot_final_accuracy` | Kết quả có nhiều λ cho cùng một method mà chưa chọn | Truyền `lam={"l2": ..., "ewc": ...}`, với λ chọn trên validation |
+| `ValueError: tasks and task_classes length mismatch` từ `train_sequential` | Số phần tử của `tasks` và `task_classes` khác nhau | Dùng đúng cặp `tasks, task_classes` trả về từ cùng một lần gọi `get_tasks` |
+| `ValueError: zip() argument 2 is shorter/longer ...` từ `ewc_loss` | `fishers` và `anchors` lệch độ dài | Mỗi task cũ phải có đúng một Fisher và một anchor, thêm vào cùng lúc |
 
 ## Quy trình làm việc
 
-Mỗi người làm trên branch riêng rồi tạo PR vào `main`, ví dụ `quan/data`, `hung/fisher`. Trước khi merge:
+Mỗi người làm trên branch riêng rồi tạo PR vào `main`, ví dụ `quan/data`, `hung/fisher`. Trước khi tạo branch mới hoặc sửa tiếp, lấy `main` mới nhất để tránh conflict (trên Windows PowerShell 5.1 chạy từng lệnh một, không nối bằng `&&`):
 
-- [ ] `pytest -q` chạy xong, không có test CONTRACT hoặc `test_common.py` nào đỏ.
-- [ ] Test B của hàm mình làm đã chuyển sang pass.
+```bash
+git switch main
+git pull
+```
+
+Trước khi merge:
+
+- [ ] `pytest -q` xanh hoàn toàn (`0 failed`).
 - [ ] Không đổi tên, chữ ký hay shape của hàm công khai mà chưa báo nhóm.
 - [ ] Dán kết quả `pytest -q` (dòng cuối `N passed, M failed`) vào mô tả PR.
 
 ## Dữ liệu và kết quả
 
 - Trên Kaggle, gốc là `/kaggle/working`; chạy máy cá nhân thì gốc là thư mục hiện tại.
-- MNIST lưu ở `data/`. Kết quả lưu ở `results/{kind}_{method}_lam{lam:g}_seed{seed}.json`, gồm 7 trường: `kind`, `method`, `lam`, `seed`, `lr`, `epochs`, `acc`.
+- MNIST lưu ở `data/`. Kết quả lưu ở `results/{kind}_{method}_lam{lam:g}_seed{seed}.json`, gồm 7 trường bắt buộc: `kind`, `method`, `lam`, `seed`, `lr`, `epochs`, `acc`, cộng mọi khóa thêm có trong `params` của `save_result` (ví dụ `runtime_s`).
 - Hai thư mục này được tạo khi chạy và nằm trong `.gitignore`, nên file kết quả không lên git. Mỗi người gửi file `results/` của mình cho Bình (Drive hoặc Dataset Kaggle) để gom và vẽ biểu đồ.
+
+## Chọn λ
+
+- Chọn λ trên dữ liệu validation tách ra từ tập train, không chọn theo test accuracy (sẽ làm rò rỉ tập test). `get_tasks` hiện chỉ trả `(train, test)`, nên phần tách validation phải làm ở giai đoạn thí nghiệm.
+- Khi kết quả có nhiều λ cho cùng một method, `plot_final_accuracy(results, kind, out_path, lam={"l2": ..., "ewc": ...})` bắt buộc phải có `lam`.
+- Phần phạt cộng dồn qua mọi task trước, nên SGD ổn định khi xấp xỉ `lr·λ·k < 2` với `l2` (k = số task đã học trước task hiện tại) và `lr·λ·max(ΣF) < 2` với `ewc`. Ví dụ Permuted-MNIST 10 task, `lr=1e-3`: λ của `l2` cần nhỏ hơn khoảng 220. Vượt ngưỡng thì `train_sequential` báo `FloatingPointError`.
+
+## Thí nghiệm chính
+
+- Làm trên Permuted-MNIST 10 task, nhiều epoch mỗi task, nhiều seed.
+- Lý do: lần chạy thử pipeline (30/10, 1 seed) với 3 task và 1 epoch cho thấy SGD gần như không quên, nên chưa thấy khác biệt giữa các phương pháp. Split-MNIST có mask theo task cũng gần như không quên với mọi phương pháp.
+- Kết quả của lần chạy thử đó chỉ để kiểm tra pipeline, không đưa vào báo cáo.

@@ -14,7 +14,7 @@ def compute_fisher(model: nn.Module, loader: DataLoader, classes: list[int], n_s
     Input:  model on DEVICE; loader of CPU batches; classes = digit labels of this task; n_samples = max images used.
     Output: Params with the same keys/shapes as model.named_parameters(), float32, >= 0, detached, on DEVICE.
 
-    Real spec: for each image ONE AT A TIME (batch size 1): logits = mask_logits(model(x), classes);
+    Spec: for each image ONE AT A TIME (batch size 1): logits = mask_logits(model(x), classes);
     sample y ~ softmax(logits) from the model itself (NOT the true label); loss = -log p(y); backward;
     accumulate grad**2; divide by the number of images used (<= n_samples).
     Leave no .grad on the model (p.grad is None afterwards); restore the original train/eval mode.
@@ -53,6 +53,6 @@ def ones_fisher(model: nn.Module) -> Params:
 
     Input:  model on DEVICE.
     Output: Params with the same keys/shapes as model.named_parameters(), float32, on DEVICE.
-    Real spec: {n: torch.ones_like(p).detach()} (every entry equals 1).
+    Spec: {n: torch.ones_like(p).detach()} (every entry equals 1).
     """
     return {n: torch.ones_like(p).detach() for n, p in model.named_parameters()} #F_i = 1
