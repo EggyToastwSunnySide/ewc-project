@@ -429,3 +429,44 @@ def test_penalty_keeps_params_closer_to_previous_anchor_than_sgd(spies, method):
     d_pen = drift_from_task0_anchor(method)
     assert d_sgd > 0
     assert d_pen < 0.5 * d_sgd
+
+
+# ---------------------------------------------------------------- with the real fisher.py / eval.py (no fakes)
+
+@pytest.mark.parametrize("method, source", [("l2", "ones_fisher"), ("ewc", "compute_fisher")])
+def test_end_to_end_with_real_fisher_and_evaluate(monkeypatch, method, source):
+    """The Fisher returned by the real fisher.py function after task 0 is exactly what the penalty sees on
+    every step of task 1, and the last row of acc equals the real eval.evaluate on the final model."""
+    import eval as eval_mod
+    import fisher
+
+    tasks, classes = fake_tasks("split", 2)
+    made, seen_by_penalty = [], []
+    real_fisher_fn = getattr(fisher, source)
+    real_ewc_loss = ewc.ewc_loss
+
+    def recording_fisher(*args, **kwargs):
+        F = real_fisher_fn(*args, **kwargs)
+        made.append(F)
+        return F
+
+    def recording_ewc_loss(model, fishers, anchors, lam):
+        seen_by_penalty.append(list(fishers))
+        return real_ewc_loss(model, fishers, anchors, lam)
+
+    monkeypatch.setattr(ewc, source, recording_fisher)
+    monkeypatch.setattr(ewc, "ewc_loss", recording_ewc_loss)
+    model = make_model(0)
+    acc = ewc.train_sequential(model, tasks, classes, method, lam=1.0, epochs=1, lr=1e-2)
+
+    assert len(acc) == 2 and all(len(row) == 2 for row in acc)
+    assert len(made) == 2  # one Fisher per task
+    for F in made:
+        assert set(F) == {n for n, _ in model.named_parameters()}
+        assert all(torch.isfinite(v).all() and (v >= 0).all() for v in F.values())
+    is_all_ones = all(torch.equal(v, torch.ones_like(v)) for v in made[0].values())
+    assert is_all_ones == (method == "l2")  # the real compute_fisher is not the L2 constant
+    task1_calls = [f for f in seen_by_penalty if len(f) == 1]
+    assert len(task1_calls) == len(tasks[1][0])  # one penalty per batch of task 1 (epochs=1)
+    assert all(f[0] is made[0] for f in task1_calls)
+    assert acc[-1] == eval_mod.evaluate(model, [te for _, te in tasks], classes)
