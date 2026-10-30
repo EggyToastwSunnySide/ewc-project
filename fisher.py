@@ -19,7 +19,7 @@ def compute_fisher(model: nn.Module, loader: DataLoader, classes: list[int], n_s
     accumulate grad**2; divide by the number of images used (<= n_samples).
     Leave no .grad on the model (p.grad is None afterwards); restore the original train/eval mode.
     """
-    if n_samples <= 0: raise ValueError()
+    if n_samples <= 0: raise ValueError(f"n_samples must be positive, got {n_samples}")
     device = next(model.parameters()).device #common device
     trained_model = model.training
     model.eval()
@@ -41,7 +41,7 @@ def compute_fisher(model: nn.Module, loader: DataLoader, classes: list[int], n_s
                         F[n] += param.grad.detach() ** 2
                     step+=1
                 if step>=n_samples: break
-            if step ==0: raise ValueError("loader is empty")
+            if step == 0: raise ValueError("loader yielded no images")
             F = {n: F_i /step for n, F_i in F.items()}
     finally:
         model.zero_grad(set_to_none=True)
