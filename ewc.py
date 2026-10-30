@@ -19,7 +19,7 @@ def snapshot(model: nn.Module) -> Params:
     Input:  model on DEVICE.
     Output: Params with the same keys/shapes as model.named_parameters(), on DEVICE.
 
-    Real spec: {n: p.detach().clone()}; values equal the current parameters and are independent copies
+    Spec: {n: p.detach().clone()}; values equal the current parameters and are independent copies
     (changing the model afterwards does not change the snapshot).
     """
     return {n: p.detach().clone() for n, p in model.named_parameters()}
@@ -31,7 +31,7 @@ def ewc_loss(model: nn.Module, fishers: list[Params], anchors: list[Params], lam
     Input:  model on DEVICE; fishers[k], anchors[k] = Params of previous task k (same length); lam >= 0.
     Output: float32 tensor of shape () on DEVICE.
 
-    Real spec: (lam/2) * sum_k sum_n sum_i F_k[n]_i * (theta_n,i - A_k[n]_i)**2;
+    Spec: (lam/2) * sum_k sum_n sum_i F_k[n]_i * (theta_n,i - A_k[n]_i)**2;
     exactly 0. for empty lists; gradient flows to the model parameters.
     """
     penalty = torch.zeros((), device=DEVICE)
@@ -52,7 +52,7 @@ def train_sequential(model: nn.Module, tasks: list[TaskLoaders], task_classes: l
             FloatingPointError if a training loss is NaN or inf (training diverged, e.g. lr * lam too large);
             raised before the optimizer step, so a diverged run never returns an accuracy matrix silently.
 
-    Real spec: per task k a fresh torch.optim.SGD(lr);
+    Spec: per task k a fresh torch.optim.SGD(lr);
     loss = CrossEntropy(mask_logits(model(x), task_classes[k]), y) + ewc_loss(model, fishers, anchors, lam)
     (no penalty for "sgd"); after each task append (ones_fisher | compute_fisher, snapshot) for "l2" / "ewc",
     then evaluate on ALL T tasks: evaluate(model, [te for _, te in tasks], task_classes).
