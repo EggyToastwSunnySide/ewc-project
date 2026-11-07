@@ -46,6 +46,7 @@ Layout phẳng, không package. Các file import nhau kiểu `from common import
 | `test_fisher.py` | Hưng | Test riêng cho `fisher.py` | Xong |
 | `test_ewc.py` | Kiệt | Test riêng cho `ewc.py` | Xong |
 | `test_eval.py` | Bình | Test riêng cho `eval.py` | Xong |
+| `test_data.py` | Quân | Test riêng cho phần tách validation (`holdout="val"`) của `data.py` | Xong |
 | `test_interface.py` | | Test cho toàn bộ interface | Xong |
 
 Từ 30/10, mọi hàm đã được cài đặt theo spec ghi trong docstring của nó (phần "Spec").
@@ -73,7 +74,7 @@ Từ thư mục khác thì truyền đường dẫn: `pytest -q <đường dẫn
 ### Các loại test
 
 - `test_common.py`: test riêng cho `make_model` và `mask_logits`.
-- `test_fisher.py`, `test_ewc.py`, `test_eval.py`: test riêng cho từng module, do người phụ trách module đó viết.
+- `test_fisher.py`, `test_ewc.py`, `test_eval.py`, `test_data.py`: test riêng cho từng module, do người phụ trách module đó viết.
 - Test CONTRACT (`test_c1`–`test_c11` trong `test_interface.py`): chỉ kiểm "hình dạng" của mọi hàm (kiểu, shape, dtype), không kiểm giá trị đúng sai. Ai đổi chữ ký hay shape thì test C của hàm đó đỏ.
 - Test BEHAVIOR (`test_b1`–`test_b8`): kiểm giá trị thật.
 
@@ -169,12 +170,17 @@ Trước khi merge:
 
 ## Chọn λ
 
-- Chọn λ trên dữ liệu validation tách ra từ tập train, không chọn theo test accuracy (sẽ làm rò rỉ tập test). `get_tasks` hiện chỉ trả `(train, test)`, nên phần tách validation phải làm ở giai đoạn thí nghiệm.
+- Chọn λ trên dữ liệu validation tách ra từ tập train, không chọn theo test accuracy (sẽ làm rò rỉ tập test).
+- Validation lấy bằng `get_tasks(kind, n_tasks, seed=seed, holdout="val", val_frac=0.1)`: mỗi task giữ lại 10% ảnh train làm validation, loader thứ hai là validation và tập test không được dùng. Cách tách cố định theo `seed`, giống nhau cho mọi method. Mặc định `holdout="test"` cho kết quả như cũ.
+- Tên file của `save_result` không có `holdout`, nên kết quả validation phải lưu riêng: `save_result(..., params={"lr": lr, "epochs": epochs, "holdout": "val"}, out_dir="results/val")`. Kết quả cuối trên test lưu ở `results/` như bình thường.
+- Quy trình: sweep λ với `holdout="val"` (1 seed), chọn λ có avg acc validation cao nhất cho mỗi method, rồi chạy bản cuối với `holdout="test"` (train trên toàn bộ tập train) và 3 seed.
 - Khi kết quả có nhiều λ cho cùng một method, `plot_final_accuracy(results, kind, out_path, lam={"l2": ..., "ewc": ...})` bắt buộc phải có `lam`.
-- Phần phạt cộng dồn qua mọi task trước, nên SGD ổn định khi xấp xỉ `lr·λ·k < 2` với `l2` (k = số task đã học trước task hiện tại) và `lr·λ·max(ΣF) < 2` với `ewc`. Ví dụ Permuted-MNIST 10 task, `lr=1e-3`: λ của `l2` cần nhỏ hơn khoảng 220. Vượt ngưỡng thì `train_sequential` báo `FloatingPointError`.
+- Phần phạt cộng dồn qua mọi task trước, nên SGD ổn định khi xấp xỉ `lr·λ·k < 2` với `l2` (k = số task đã học trước task hiện tại) và `lr·λ·max(ΣF) < 2` với `ewc`. Ví dụ Permuted-MNIST 10 task (k tối đa là 9): với `lr=0.1`, λ của `l2` cần nhỏ hơn khoảng 2.2; với `lr=1e-3` thì khoảng 220. Vượt ngưỡng thì `train_sequential` báo `FloatingPointError`.
 
 ## Thí nghiệm chính
 
 - Làm trên Permuted-MNIST 10 task, nhiều epoch mỗi task, nhiều seed.
+- Cấu hình chung cho cả 3 phương pháp (chốt ở issue #6): SGD `lr=0.1`, `epochs=10` mỗi task, batch 128. Với cấu hình này task 0 đạt khoảng 0.97 (số đo ở issue #5), mỗi run khoảng 15 phút trên GPU.
+- Phân công: SGD (Quân), L2 (Hưng), EWC (Kiệt). Gửi `results/` và `results/val/` cho Bình để gom và vẽ biểu đồ.
 - Lý do: lần chạy thử pipeline (30/10, 1 seed) với 3 task và 1 epoch cho thấy SGD gần như không quên, nên chưa thấy khác biệt giữa các phương pháp. Split-MNIST có mask theo task cũng gần như không quên với mọi phương pháp.
 - Kết quả của lần chạy thử đó chỉ để kiểm tra pipeline, không đưa vào báo cáo.
