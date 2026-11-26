@@ -87,6 +87,8 @@ for p in noise_files if have_noise else []:
         x = v[:, :, k]
         noise_rel_modes = max(noise_rel_modes, float(((x.max(1) - x.min(1)) / n).max()))
         noise_rel_target = max(noise_rel_target, float((np.abs(x - n) / n).max()))
+if not have_noise:                       # check skipped: null in JSON, not a misleading 0.0
+    noise_rel_modes = noise_rel_target = None
 
 zf = {}
 for s in SEEDS:
