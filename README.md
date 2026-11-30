@@ -15,8 +15,10 @@ Python 3.10+. Nên dùng một venv riêng cài bằng pip cho repo này (`.venv
 ```bash
 python -m venv .venv
 .venv\Scripts\activate        # Linux/macOS: source .venv/bin/activate
-pip install torch torchvision numpy matplotlib pytest
+pip install -r requirements.txt
 ```
+
+`requirements.txt` gồm `torch torchvision numpy scipy matplotlib pytest`, không ghim phiên bản (phiên bản đã thử ghi ở đầu file). `scipy` chỉ cần cho `perturb_exp.py`.
 
 `get_tasks` dùng `torchvision` để tải MNIST. Không file nào khác được import `torchvision`.
 
@@ -136,7 +138,7 @@ Mọi module đã cài xong, nên `pytest -q` phải xanh hoàn toàn (`0 failed
 | `ModuleNotFoundError: No module named 'common'` | Notebook/script `import common` từ thư mục khác | `%cd` vào thư mục gốc repo, hoặc `sys.path.insert(0, r"<đường dẫn repo>")` |
 | `AttributeError: module 'common' has no attribute 'make_model'` (hoặc tương tự với `data`, `metrics`, `fisher`) | Import nhầm package trùng tên đã cài trong môi trường, thường do dùng `sys.path.append` | Dùng `sys.path.insert(0, ...)`; kiểm tra bằng `import common; print(common.__file__)` |
 | `Fatal Python error: Aborted` khi chạy `test_eval.py` (matplotlib) trên Windows + conda | Trùng thư viện OpenMP giữa torch và MKL của conda | Dùng venv riêng cài bằng pip (xem "Cài đặt") |
-| `No module named 'torch'` / `'torchvision'` / `'pytest'` | Chưa cài | `pip install torch torchvision numpy matplotlib pytest` |
+| `No module named 'torch'` / `'torchvision'` / `'pytest'` / `'scipy'` | Chưa cài | `pip install -r requirements.txt` |
 | `Expected all tensors to be on the same device` | Model trên GPU, batch ở CPU (hoặc ngược lại) | `.to(DEVICE)` cho batch bên trong hàm |
 | `mat1 and mat2 shapes cannot be multiplied` | `x` mất chiều batch (ví dụ `(28,28)` sau `squeeze()` khi lặp từng ảnh) hoặc số pixel khác 784 | Giữ `x` dạng `(B,1,28,28)`; ảnh đơn dùng `x[i:i+1]`, không `squeeze()` |
 | `KeyError` trong `ewc_loss` | Key tham số không khớp giữa model, Fisher, anchor | Dùng key của `model.named_parameters()` |
@@ -184,3 +186,24 @@ Trước khi merge:
 - Phân công: SGD (Quân), L2 (Hưng), EWC (Kiệt). Gửi `results/` và `results/val/` cho Bình để gom và vẽ biểu đồ.
 - Lý do: lần chạy thử pipeline (30/10, 1 seed) với 3 task và 1 epoch cho thấy SGD gần như không quên, nên chưa thấy khác biệt giữa các phương pháp. Split-MNIST có mask theo task cũng gần như không quên với mọi phương pháp.
 - Kết quả của lần chạy thử đó chỉ để kiểm tra pipeline, không đưa vào báo cáo.
+
+## Tái tạo kết quả báo cáo
+
+Chạy tại thư mục gốc repo, sau khi `pytest -q` xanh. Mỗi run (1 method, 1 λ, 1 seed) mất khoảng 15 phút trên GPU. Kết quả validation ghi vào `results/val/`, kết quả test ghi vào `results/`.
+
+Bảng kết quả cuối trên test (SGD, L2, EWC; 3 seed 0, 1, 2) và bảng sweep λ của EWC trên validation:
+
+```bash
+python run_experiment.py sgd
+python run_experiment.py ewc --lams 0.3 1 3 10 30 50 70 100
+python l2_run_exp.py --holdout val  --epochs 10 --lr 0.1 --lams 1e-6 1e-5 1e-4 1e-3 0.01 0.1 1 --seeds 0
+python l2_run_exp.py --holdout test --epochs 10 --lr 0.1 --lams 1e-05
+```
+
+- `run_experiment.py sgd`: chỉ chạy bản cuối trên test, 3 seed, λ = 0.
+- `run_experiment.py ewc --lams ...`: sweep trên validation (seed 0, λ tăng dần, dừng ở λ đầu tiên phân kỳ, ở đây là 100), rồi tự chọn λ có avg acc validation cao nhất (30) và chạy 3 seed trên test. Muốn chỉ định λ: `--stage final --lam 30`. Không có `--lams` thì script dùng danh sách mặc định khác với báo cáo.
+- L2: dùng `l2_run_exp.py`, chạy hai lệnh riêng cho validation và test. λ = 1e-5 là giá trị tốt nhất trên validation.
+- Chạy thử nhanh, không ghi gì vào repo: `python run_experiment.py ewc --dry-run` (khoảng 1 phút).
+- Run đã có file JSON thì được bỏ qua, nên có thể dừng bằng Ctrl+C rồi chạy lại cùng lệnh.
+
+Thí nghiệm nhiễu trọng số: lệnh chạy và bảng kết quả ở `PERTURB_RESULTS.md` (`perturb_exp.py`, `analyze_test.py`). Thí nghiệm gộp penalty và xáo Fisher: `run_ewc_merge.py` (`python run_ewc_merge.py --check` kiểm tra công thức không cần MNIST; xem `python run_ewc_merge.py --help`), hình vẽ bằng `plot_ewc_experiments.py`.
