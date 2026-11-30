@@ -1,0 +1,8 @@
+# Tested with Python 3.13, torch 2.14.1 (cu130), torchvision 0.29.1, numpy 2.5.4,
+# scipy 1.18.1, matplotlib 3.11.2, pytest 9.2.0. For a CUDA build of torch, see README.
+torch
+torchvision
+numpy
+scipy
+matplotlib
+pytest
